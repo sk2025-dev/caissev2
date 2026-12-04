@@ -337,6 +337,52 @@ async function cloturer() {
 }
 function finCloture() { clo.ouvert = false; clo.final = null }
 
+/* ---------- Changer de caisse / libérer la caisse ---------- */
+// Sans vente ni mouvement : immédiat, sans comptage. Avec activité : le serveur répond « session_active » -> comptage et clôture d'abord.
+const chg = reactive({ ouvert: false, idcaisse: '', occupees: [], busy: false })
+const peutChanger = computed(() => !fixe.value && lookups.caisses.length > 1)
+const optionsChangement = computed(() => lookups.caisses
+  .filter((c) => c.id !== Number(session.value?.idcaisse) && !chg.occupees.some((o) => Number(o.idcaisse) === c.id))
+  .map((c) => ({ value: c.id, label: c.nom })))
+async function ouvrirChangement() {
+  menu.value = false
+  if (lignes.value.length) { toast('Une vente est en cours : terminez-la ou mettez-la en attente', 'error'); return }
+  try { chg.occupees = (await api.get('caisses-occupation')).occupees } catch { chg.occupees = [] }
+  Object.assign(chg, { ouvert: true, idcaisse: optionsChangement.value[0]?.value ?? '' })
+}
+async function changerCaisse() {
+  if (!chg.idcaisse) return
+  chg.busy = true
+  try {
+    session.value = (await api.post('session-changer', { idcaisse: chg.idcaisse })).session
+    chg.ouvert = false
+    await chargerCatalogue()   // les produits de la nouvelle caisse
+    toast(`Vous êtes sur la caisse « ${nomCaisse.value} »`)
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'session_active') {
+      chg.ouvert = false
+      ouverture.idcaisse = chg.idcaisse   // proposée à l'ouverture, une fois la clôture faite
+      toast('Comptez les espèces et clôturez cette caisse : la nouvelle caisse vous sera ensuite proposée')
+      await ouvrirCloture()
+    } else toast(e.message, 'error')
+  } finally { chg.busy = false }
+}
+async function libererCaisse() {
+  menu.value = false
+  if (lignes.value.length) { toast('Une vente est en cours : terminez-la ou mettez-la en attente', 'error'); return }
+  if (!confirm(`Libérer la caisse « ${nomCaisse.value} » ? Elle redeviendra disponible pour un autre caissier.`)) return
+  try {
+    await api.post('session-liberer')
+    session.value = null
+    try { localStorage.removeItem(cleStockage()) } catch { /* ignoré */ }
+    await Promise.all([chargerCatalogue(), chargerOccupation()])
+    toast('Caisse libérée')
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'session_active') { toast('Des ventes ou des mouvements ont été enregistrés : comptez les espèces pour libérer la caisse'); await ouvrirCloture() }
+    else toast(e.message, 'error')
+  }
+}
+
 /* ---------- Raccourcis clavier ---------- */
 function raccourcis(e) {
   if (!session.value || ticketCommande.value) return
@@ -502,6 +548,8 @@ function raccourcis(e) {
           <RouterLink to="/commandes" @click="menu = false"><Icon name="truck" :size="20" /> Commandes et livraisons</RouterLink>
           <RouterLink to="/mouvements" @click="menu = false"><Icon name="swap" :size="20" /> Dépenses et mouvements</RouterLink>
           <RouterLink to="/sessions" @click="menu = false"><Icon name="cash" :size="20" /> Sessions de caisse</RouterLink>
+          <button v-if="peutChanger" @click="ouvrirChangement"><Icon name="swap" :size="20" /> Changer de caisse</button>
+          <button @click="libererCaisse"><Icon name="lock" :size="20" /> Libérer la caisse</button>
           <RouterLink v-if="!kiosque" to="/" @click="menu = false"><Icon name="dashboard" :size="20" /> Quitter la caisse</RouterLink>
           <button @click="menu = false; deconnecter && deconnecter()"><Icon name="logout" :size="20" /> Se déconnecter</button>
         </nav>
@@ -599,6 +647,20 @@ function raccourcis(e) {
         <template #pied>
           <template v-if="!clo.final"><button class="btn" :disabled="clo.busy" @click="clo.ouvert = false">Annuler</button><button class="btn danger" :disabled="clo.busy || clo.compte === ''" @click="cloturer"><Icon name="lock" :size="16" /> {{ clo.busy ? 'Clôture…' : 'Clôturer la caisse' }}</button></template>
           <template v-else><button class="btn" @click="imprimer"><Icon name="printer" :size="16" /> Imprimer</button><button class="btn primary" @click="finCloture">Terminer</button></template>
+        </template>
+    </Fenetre>
+
+    <!-- ===== Changement de caisse ===== -->
+    <Fenetre v-if="chg.ouvert" titre="Changer de caisse" :sous-titre="`Caisse actuelle : ${nomCaisse}`" icone="swap" :largeur="460" :reductible="false" :occupe="chg.busy" @close="chg.ouvert = false">
+        <div v-if="optionsChangement.length" class="field">
+          <label for="chg-c">Nouvelle caisse</label>
+          <SearchSelect id="chg-c" v-model="chg.idcaisse" :options="optionsChangement" />
+          <span class="muted small">Sans vente ni mouvement sur la caisse actuelle, le changement est immédiat et le fond de caisse est repris. Sinon, vous compterez d'abord les espèces.</span>
+        </div>
+        <p v-else class="muted">Aucune autre caisse n'est libre pour le moment.</p>
+        <template #pied>
+          <button class="btn" :disabled="chg.busy" @click="chg.ouvert = false">Annuler</button>
+          <button class="btn primary" :disabled="chg.busy || !chg.idcaisse" @click="changerCaisse"><Icon name="swap" :size="16" /> {{ chg.busy ? 'Changement…' : 'Changer de caisse' }}</button>
         </template>
     </Fenetre>
 

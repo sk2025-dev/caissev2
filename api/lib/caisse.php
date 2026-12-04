@@ -118,6 +118,66 @@ function session_cloturer(PDO $db, array $user, array $in)
     });
 }
 
+/** Une session a-t-elle eu de l'activité (vente, même annulée, mouvement d'espèces, règlement) ? Sans activité, le tiroir ne contient que le fond initial. */
+function session_a_activite(PDO $db, $idsession)
+{
+    foreach (['ventes', 'caisse_operations', 'reglements'] as $table) {
+        $st = $db->prepare("SELECT 1 FROM $table WHERE idsession = ? LIMIT 1");
+        $st->execute([(int)$idsession]);
+        if ($st->fetchColumn()) return true;
+    }
+    return false;
+}
+
+/** Ferme, sans comptage, la session ouverte de l'utilisateur si elle est restée sans activité (sinon 409 : clôture avec comptage). */
+function session_fermer_sans_activite(PDO $db, array $user, $note)
+{
+    $st = $db->prepare("SELECT s.*, c.nom AS caisse FROM sessions_caisse s JOIN caisses c ON c.idcaisse = s.idcaisse WHERE s.iduser = ? AND s.statut = 'ouverte' ORDER BY s.idsession DESC LIMIT 1 FOR UPDATE");
+    $st->execute([$user['id']]);
+    $s = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$s) throw new ApiError(404, 'Aucune caisse ouverte');
+    if (session_a_activite($db, $s['idsession'])) throw new ApiError(409, 'Des ventes ou des mouvements ont été enregistrés sur cette caisse : comptez les espèces et clôturez-la.', null, 'session_active');
+    $fond = round((float)$s['fond_initial'], 2);
+    $db->prepare("UPDATE sessions_caisse SET statut = 'cloturee', cloture_at = ?, compte_especes = ?, attendu_especes = ?, ecart = 0, notes = ? WHERE idsession = ?")
+        ->execute([gmdate('Y-m-d H:i:s'), $fond, $fond, mb_substr($note, 0, 500), $s['idsession']]);
+    return $s;
+}
+
+/** Libère la caisse ouverte restée sans activité : elle redevient disponible pour un autre caissier. */
+function session_liberer(PDO $db, array $user)
+{
+    exiger($user, 'caisse.vendre');
+    return stock_transaction($db, function () use ($db, $user) {
+        $s = session_fermer_sans_activite($db, $user, 'Caisse libérée sans activité (aucune vente ni mouvement)');
+        journaliser($db, $user, 'cloture', 'sessions_caisse', (int)$s['idsession'], "Caisse « {$s['caisse']} » libérée sans activité", ['fond_initial' => $s['fond_initial'] + 0]);
+        return $s;
+    });
+}
+
+/**
+ * Passe sur une autre caisse (utilisateur non affecté à une caisse) : la session courante, restée sans activité, est fermée
+ * et la nouvelle caisse s'ouvre avec le même fond, en une seule transaction. Avec de l'activité : 409, clôture avec comptage d'abord.
+ */
+function session_changer(PDO $db, array $user, array $in)
+{
+    exiger($user, 'caisse.vendre');
+    if ($fixe = caisse_fixe($db, $user['id'])) throw new ApiError(403, "Vous êtes affecté à la caisse « {$fixe['nom']} » : vous ne pouvez pas changer de caisse.", null, 'caisse_imposee');
+    $cible = (int)($in['idcaisse'] ?? 0);
+    $courante = session_courante($db, $user['id']);
+    if (!$courante) throw new ApiError(404, 'Aucune caisse ouverte');
+    if (!$cible || $cible === (int)$courante['idcaisse']) throw new ApiError(422, 'Données invalides', ['idcaisse' => 'Choisissez une autre caisse']);
+    return stock_transaction($db, function () use ($db, $user, $cible) {
+        $st = $db->prepare('SELECT nom FROM caisses WHERE idcaisse = ? AND actif = 1 AND supp = 0'); $st->execute([$cible]);
+        $nom = $st->fetchColumn();
+        if ($nom === false) throw new ApiError(422, 'Données invalides', ['idcaisse' => 'Caisse inconnue ou désactivée']);
+        $ancienne = session_fermer_sans_activite($db, $user, "Changement de caisse vers « $nom » sans activité");
+        $nouvelle = session_ouvrir($db, $user, ['idcaisse' => $cible, 'fond_initial' => $ancienne['fond_initial']]);
+        journaliser($db, $user, 'cloture', 'sessions_caisse', (int)$ancienne['idsession'], "Caisse « {$ancienne['caisse']} » quittée sans activité pour « $nom »", ['fond_initial' => $ancienne['fond_initial'] + 0]);
+        journaliser($db, $user, 'ouverture', 'sessions_caisse', (int)$nouvelle['idsession'], "Ouverture de la caisse « {$nouvelle['caisse']} » (changement depuis « {$ancienne['caisse']} ») · fond " . journal_montant($nouvelle['fond_initial']), ['fond_initial' => $nouvelle['fond_initial'] + 0]);
+        return $nouvelle;
+    });
+}
+
 /**
  * Clôture forcée d'une caisse restée ouverte (caissier absent, poste abandonné) : gérant ou super administrateur ;
  * la session d'un super administrateur ne peut être forcée que par un super administrateur.

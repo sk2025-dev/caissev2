@@ -170,6 +170,8 @@ switch ($r) {
             ['caissier' => $s['caissier'], 'attendu_especes' => $s['attendu_especes'] + 0, 'compte_especes' => $s['compte_especes'] + 0, 'ecart' => $ecart, 'ventes' => $rap['ventes']['nb'], 'chiffre_affaires' => $rap['ventes']['ca'], 'note' => $s['notes']]);
         json_out(['rapport' => $rap]);
     case 'session-forcer-cloture': $post(); json_out(['rapport' => session_forcer_cloture($bdd, $user, $corps)]);
+    case 'session-liberer': $post(); session_liberer($bdd, $user); json_out(['session' => null]);
+    case 'session-changer': $post(); json_out(['session' => session_changer($bdd, $user, $corps)]);
     case 'operation-caisse':
         $post();
         $op = operation_caisse($bdd, $user, $corps);
