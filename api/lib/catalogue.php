@@ -55,8 +55,11 @@ function catalogue_liste(PDO $db, $apercu = false)
             (SELECT ROUND(AVG(v.note), 1) FROM avis v WHERE v.idprod = p.idprod AND v.supp = 0) AS note,
             (SELECT COUNT(*) FROM avis v WHERE v.idprod = p.idprod AND v.supp = 0) AS nb_avis
         FROM produits p WHERE $w ORDER BY p.nom")->fetchAll(PDO::FETCH_ASSOC);
-    $produits = array_map(function ($p) use ($r) {
-        return ['id' => (int)$p['idprod'], 'nom' => $p['nom'], 'idcat' => $p['idcat'] !== null ? (int)$p['idcat'] : null, 'image' => $p['image'], 'marque' => trim($p['marque']), 'origine' => trim($p['origine']),
+    // « Top vente » : les 8 produits de la vitrine les plus vendus (en quantité) sur 90 jours ; seul le classement est publié, jamais les volumes
+    $top = array_flip(array_map('intval', $db->query("SELECT l.idprod FROM vente_lignes l JOIN ventes v ON v.idvente = l.idvente JOIN produits p ON p.idprod = l.idprod AND $w
+        WHERE v.statut = 'validee' AND v.date_vente >= '" . gmdate('Y-m-d H:i:s', time() - 90 * 86400) . "' GROUP BY l.idprod ORDER BY SUM(l.quantite) DESC LIMIT 8")->fetchAll(PDO::FETCH_COLUMN)));
+    $produits = array_map(function ($p) use ($r, $top) {
+        return ['id' => (int)$p['idprod'], 'nom' => $p['nom'], 'top' => isset($top[(int)$p['idprod']]), 'idcat' => $p['idcat'] !== null ? (int)$p['idcat'] : null, 'image' => $p['image'], 'marque' => trim($p['marque']), 'origine' => trim($p['origine']),
             'nouveau' => $p['dateenr'] !== null && strtotime($p['dateenr']) > time() - 30 * 86400, 'ajout' => $p['dateenr'],
             'prix' => $r['prix'] ? (float)$p['prix_vente'] : null, 'unite' => (int)$p['stockable'] ? $p['unite'] : '', 'dispo' => $r['dispo'] ? catalogue_dispo($p) : null,
             'note' => $r['avis'] && $p['nb_avis'] ? (float)$p['note'] : null, 'nb_avis' => $r['avis'] ? (int)$p['nb_avis'] : 0, 'nb_photos' => (int)$p['nb_photos']];

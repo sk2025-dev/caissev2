@@ -8,6 +8,7 @@ import Icon from './Icon.vue'
 
 const props = defineProps({ produits: { type: Array, required: true }, reglages: { type: Object, required: true } })
 const ouvert = ref(false)
+defineExpose({ ouvrir: () => { ouvert.value = true } })   // ouverte aussi par l'icône panier de l'en-tête
 const lignes = computed(() => lignesSelection(props.produits))
 const nb = computed(() => lignes.value.reduce((s, l) => s + l.q, 0))
 const total = computed(() => (lignes.value.every((l) => l.produit.prix != null) ? lignes.value.reduce((s, l) => s + l.produit.prix * l.q, 0) : null))

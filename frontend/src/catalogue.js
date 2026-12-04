@@ -22,6 +22,13 @@ function lire() { try { return JSON.parse(localStorage.getItem(CLE)) || {} } cat
 export const selection = reactive(lire())
 watch(selection, (v) => { try { localStorage.setItem(CLE, JSON.stringify(v)) } catch { /* navigation privée : sélection non conservée */ } }, { deep: true })
 
+/* ---- Favoris : { id: true }, également gardés dans le navigateur du client ---- */
+const CLE_FAVORIS = 'catalogue.favoris'
+function lireFavoris() { try { return JSON.parse(localStorage.getItem(CLE_FAVORIS)) || {} } catch { return {} } }
+export const favoris = reactive(lireFavoris())
+watch(favoris, (v) => { try { localStorage.setItem(CLE_FAVORIS, JSON.stringify(v)) } catch { /* navigation privée */ } }, { deep: true })
+export function basculerFavori(id) { if (favoris[id]) delete favoris[id]; else favoris[id] = true }
+
 export function ajouter(id, n = 1) { selection[id] = Math.max(0, (selection[id] || 0) + n); if (!selection[id]) delete selection[id] }
 export function vider() { for (const k of Object.keys(selection)) delete selection[k] }
 
