@@ -5,17 +5,17 @@ import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { catalogueImageUrl } from '../api'
 import { money } from '../format'
-import { logoUrl } from '../theme'
-import { vitrine, chargerVitrine, favoris, lignesSelection } from '../catalogue'
+import { vitrine, chargerVitrine, favoris } from '../catalogue'
 import Icon from '../components/Icon.vue'
 import CarteCatalogue from '../components/CarteCatalogue.vue'
 import SelectionCatalogue from '../components/SelectionCatalogue.vue'
+import EnteteVitrine from '../components/EnteteVitrine.vue'
 
 const route = useRoute()
 const router = useRouter()
 const AUTRES = 0   // produits sans catégorie
 const PAR_PAGE = 24
-const f = reactive({ q: '', cats: route.query.cat ? [Number(route.query.cat)] : [], min: '', max: '', dispo: false, nouveau: false, favoris: false, marques: [], origines: [], note: 0, tri: 'nom' })
+const f = reactive({ q: '', cats: route.query.cat ? [Number(route.query.cat)] : [], min: '', max: '', dispo: false, nouveau: false, favoris: route.query.favoris === '1', marques: [], origines: [], note: 0, tri: 'nom' })
 const panneau = ref(false)
 const panier = ref(null)
 const haut = ref(null)
@@ -23,15 +23,14 @@ const ruban = ref(null)
 const affichage = ref(lireAffichage())
 function lireAffichage() { try { return localStorage.getItem('catalogue.affichage') === 'liste' ? 'liste' : 'grille' } catch { return 'grille' } }
 watch(affichage, (v) => { try { localStorage.setItem('catalogue.affichage', v) } catch { /* navigation privée */ } })
-onMounted(() => { chargerVitrine(); document.title = 'Catalogue' })
+// ?favoris=1 (cœur de l'en-tête d'une fiche produit) : retiré de l'adresse une fois pris en compte
+onMounted(() => { chargerVitrine(); document.title = 'Catalogue'; if (route.query.favoris) router.replace({ query: { ...route.query, favoris: undefined } }) })
 
 const d = computed(() => vitrine.data)
 const r = computed(() => d.value?.reglages || {})
 const commande = computed(() => !!r.value.whatsapp)
 const tous = computed(() => d.value?.produits || [])
-const telephone = computed(() => (d.value?.entreprise.telephone || '').replace(/[^\d+]/g, ''))
 const nbFavoris = computed(() => tous.value.filter((p) => favoris[p.id]).length)
-const nbPanier = computed(() => lignesSelection(tous.value).reduce((s, l) => s + l.q, 0))
 
 /* ---- Catégories (avec « Autres » pour les produits sans catégorie) ---- */
 const categories = computed(() => {
@@ -175,27 +174,7 @@ function allerPage(n) { page.value = Math.min(nbPages.value, Math.max(1, n)); ha
 <template>
   <div class="vitrine">
     <!-- ===== En-tête de la boutique ===== -->
-    <header class="entete">
-      <div class="entete-in">
-        <span v-if="d?.entreprise.logo" class="logo"><img :src="logoUrl" alt="" /></span>
-        <span v-if="d?.entreprise.logo" class="sep" />
-        <div class="titre">
-          <h1>{{ d?.entreprise.nom || 'Notre catalogue' }}</h1>
-          <p v-if="r.message">{{ r.message }}</p>
-          <p v-else-if="d">Découvrez nos {{ tous.length }} produits et services</p>
-        </div>
-        <div v-if="d" class="actions-entete">
-          <span v-if="d.entreprise.adresse" class="pill adresse"><Icon name="pin" :size="18" /> {{ d.entreprise.adresse }}</span>
-          <a v-if="telephone" class="pill" :href="`tel:${telephone}`"><Icon name="phone" :size="18" /><span>Appeler</span></a>
-          <button class="rond" :class="{ on: f.favoris }" :aria-label="`Mes favoris (${nbFavoris})`" :aria-pressed="f.favoris" @click="voirFavoris">
-            <Icon name="heart" :size="22" /><span v-if="nbFavoris" class="n">{{ nbFavoris }}</span>
-          </button>
-          <button v-if="commande" class="rond" :aria-label="`Mon panier (${nbPanier})`" @click="panier?.ouvrir()">
-            <Icon name="cart" :size="22" /><span v-if="nbPanier" class="n">{{ nbPanier }}</span>
-          </button>
-        </div>
-      </div>
-    </header>
+    <EnteteVitrine :data="d" :produits="tous" :sous-titre="r.message || (d ? `Découvrez nos ${tous.length} produits et services` : '')" :favoris-actif="f.favoris" @favoris="voirFavoris" @panier="panier?.ouvrir()" />
 
     <div v-if="vitrine.erreur" class="page seule"><div class="principal etat"><Icon name="inbox" :size="44" /><h2>Catalogue indisponible</h2><p class="muted">{{ vitrine.erreur }}</p></div></div>
     <div v-else-if="!d" class="page seule"><div class="principal"><div class="grille"><div v-for="n in 10" :key="n" class="skeleton" style="aspect-ratio:3/4;border-radius:18px" /></div></div></div>
@@ -357,35 +336,6 @@ function allerPage(n) { page.value = Math.min(nbPages.value, Math.max(1, n)); ha
 
 <style scoped>
 .vitrine { min-height: 100vh; background: var(--bg); }
-
-/* ---- En-tête ---- */
-.entete { color: #fff; padding: 22px 24px 74px; background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--primary) 70%, #000) 0%, var(--primary) 45%, var(--primary-2) 100%); }
-.entete-in { max-width: 1480px; margin: 0 auto; display: flex; align-items: center; gap: 22px; }
-.logo { width: 116px; height: 88px; flex: none; display: grid; place-items: center; padding: 8px; border-radius: 20px; background: #fff; box-shadow: 0 10px 26px rgba(0, 0, 0, .18); }
-.logo img { max-width: 100%; max-height: 100%; object-fit: contain; }
-.sep { width: 1.5px; height: 58px; background: rgba(255, 255, 255, .35); flex: none; }
-.titre { flex: 1; min-width: 0; }
-.titre h1 { margin: 0; font-size: clamp(22px, 3vw, 36px); line-height: 1.1; letter-spacing: -.01em; }
-.titre p { margin: 6px 0 0; opacity: .9; font-size: clamp(14px, 1.4vw, 18px); }
-.actions-entete { display: flex; align-items: center; gap: 12px; flex: none; }
-.pill { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 999px; border: 1.5px solid rgba(255, 255, 255, .35); background: rgba(255, 255, 255, .12); color: #fff; font-weight: 700; font-size: 15px; text-decoration: none; white-space: nowrap; }
-a.pill:hover { background: rgba(255, 255, 255, .22); }
-.adresse { max-width: 380px; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-.rond { position: relative; width: 54px; height: 54px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, .35); background: rgba(255, 255, 255, .12); color: #fff; display: grid; place-items: center; cursor: pointer; transition: background .15s; }
-.rond:hover, .rond.on { background: rgba(255, 255, 255, .25); }
-.rond.on :deep(path) { fill: currentColor; }
-.rond .n { position: absolute; top: -3px; right: -3px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: #fff; color: var(--primary); font-size: 12.5px; font-weight: 800; display: grid; place-items: center; box-shadow: 0 2px 6px rgba(0, 0, 0, .2); }
-@media (max-width: 1180px) { .adresse { display: none; } }
-@media (max-width: 760px) {
-  .entete { padding: 14px 14px 52px; }
-  .entete-in { flex-wrap: wrap; gap: 12px; }
-  .logo { width: 64px; height: 56px; border-radius: 14px; padding: 5px; }
-  .sep { display: none; }
-  .titre { flex-basis: calc(100% - 80px); }
-  .actions-entete { width: 100%; justify-content: flex-end; gap: 8px; }
-  .pill { padding: 8px 14px; font-size: 14px; }
-  .rond { width: 44px; height: 44px; }
-}
 
 /* ---- Page : colonne + contenu, posés sur l'en-tête ---- */
 .page { max-width: 1480px; margin: -54px auto 0; padding: 0 16px 110px; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; position: relative; }
