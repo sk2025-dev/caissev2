@@ -114,7 +114,17 @@ Un seul dossier à publier, adresses relatives : fonctionne à la racine d'un do
 
 La migration `005_stock_commandes.php` active la sortie anticipée pour les nouvelles commandes. Les commandes déjà en cours conservent leur fonctionnement initial : stock déduit à la remise, sans restitution indue à l’annulation.
 
-**Mise à jour** : sauvegarder (Configuration → Sauvegarde), remplacer les dossiers publiés (sauf `.env`, `doc/` et `exports/`), puis `php bin/migrate.php`.
+**Mise à jour** : sur un serveur où le dossier est un clone git, en SSH depuis le dossier du site :
+```bash
+bash scripts/deploy.sh
+```
+Le script vérifie PHP, ses extensions, `.env` et l'absence de fichiers modifiés sur le serveur. Il sauvegarde ensuite la base dans `~/sauvegardes-caisse` (hors du site, les 10 dernières sont gardées), récupère la dernière version de `main` (`git pull` en avance rapide), applique les migrations et règle les droits des dossiers inscriptibles. Il s'arrête à la première erreur, avec la marche à suivre. Réglages facultatifs : `PHP_BIN` (autre version de PHP, ex. `/opt/cpanel/ea-php82/root/usr/bin/php`), `BACKUP_DIR`, `BACKUP_KEEP`, `DIR_MODE=775`, `SITE_URL` (vérifie l'API et que `.env` n'est pas lisible depuis le web). Exemple :
+```bash
+SITE_URL=https://exemple.com/caisse bash scripts/deploy.sh
+```
+Sauvegarde seule : `php bin/backup.php [dossier]`. Restauration : `gunzip -c fichier.sql.gz | mysql -u UTILISATEUR -p NOM_BASE`.
+
+Sans git sur le serveur : sauvegarder (Configuration → Sauvegarde), remplacer les dossiers publiés (sauf `.env`, `doc/` et `exports/`), puis `php bin/migrate.php`.
 
 ## Structure
 ```
@@ -122,7 +132,8 @@ api/            routeur (index.php), ressources CRUD déclaratives (resources.ph
 connexion/      accès base, réglages, sécurité (sessions, CSRF), variables d'environnement
 migrations/     schéma SQL puis migrations .sql/.php appliquées dans l'ordre (table de suivi)
 frontend/src/   Vue 3 : views/ (écrans), components/ (composants), resources.js (écrans CRUD déclaratifs)
-bin/            migrate · create-admin · reset-password · seed-demo · send-alerts
+bin/            migrate · create-admin · reset-password · seed-demo · send-alerts · backup
+scripts/        deploy.sh : mise à jour du serveur de production (sauvegarde, git, migrations)
 tests/          test d'intégration HTTP complet + faux serveur SMTP
 ```
 
