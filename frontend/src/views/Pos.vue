@@ -57,7 +57,7 @@ async function chargerClients() {
 }
 onMounted(async () => {
   try {
-    await Promise.all([loadLookups(), chargerCatalogue(), chargerClients()])
+    await Promise.all([loadLookups(true), chargerCatalogue(), chargerClients()])   // toujours à jour : la caisse attitrée peut avoir changé
     session.value = (await api.get('session-courante')).session
     restaurer()
     await chargerPaniers()
@@ -77,6 +77,8 @@ async function chargerOccupation() {
   const libre = lookups.caisses.find((c) => !occupation(c.id))
   if (libre && (!ouverture.idcaisse || occupation(ouverture.idcaisse))) ouverture.idcaisse = libre.id
 }
+// Session ouverte avant l'affectation à une autre caisse : elle garde les produits de l'ancienne caisse tant qu'elle n'est pas clôturée
+const horsAffectation = computed(() => !!(fixe.value && session.value && Number(session.value.idcaisse) !== Number(fixe.value.id)))
 const occupation = (idcaisse) => ouverture.occupees.find((o) => String(o.idcaisse) === String(idcaisse))
 const occupee = computed(() => occupation(ouverture.idcaisse))
 const optionsCaisses = computed(() => lookups.caisses.filter((c) => !fixe.value || c.id === fixe.value.id).map((c) => { const o = occupation(c.id); return { value: c.id, label: o ? `${c.nom} — ouverte par ${o.caissier}` : c.nom, short: c.nom } }))
@@ -394,6 +396,7 @@ function raccourcis(e) {
           <button class="btn-dark" :disabled="!lignes.length" title="Mettre en attente (F8)" @click="mettreEnAttente">En attente</button>
           <button class="btn-dark alt" :disabled="!lignes.length" @click="vider">Annuler</button>
         </div>
+        <div v-if="horsAffectation" class="alert" role="alert">La caisse ouverte est « {{ nomCaisse }} », mais vous êtes affecté à « {{ fixe.nom }} ». Clôturez cette caisse pour ouvrir la vôtre et retrouver ses produits.</div>
 
         <div class="client">
           <Icon name="user" :size="20" />

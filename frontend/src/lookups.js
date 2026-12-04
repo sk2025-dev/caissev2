@@ -1,7 +1,10 @@
-import { reactive } from 'vue'
-import { api } from './api'
+import { reactive, watch } from 'vue'
+import { api, auth } from './api'
 
-export const lookups = reactive({ loaded: false, categories: [], fournisseurs: [], modes: [], categories_mvt: { entree: {}, sortie: {} }, sources_depense: {}, zones_livraison: [], caisses: [], caissiers: [], groupes: [], reglages: { tva_defaut: 0, prix_libre: false, remise_max: 10, stock_negatif: false } })
+export const lookups = reactive({ loaded: false, categories: [], fournisseurs: [], modes: [], categories_mvt: { entree: {}, sortie: {} }, sources_depense: {}, zones_livraison: [], caisses: [], caisse_fixe: null, caissiers: [], groupes: [], reglages: { tva_defaut: 0, prix_libre: false, remise_max: 10, stock_negatif: false } })
+
+// Les listes dépendent de l'utilisateur (caisse attitrée, droits) : un autre compte connecté dans le même onglet les recharge
+watch(() => auth.user?.id, () => { lookups.loaded = false; lookups.caisse_fixe = null })
 
 export async function loadLookups(force = false) {
   if (lookups.loaded && !force) return

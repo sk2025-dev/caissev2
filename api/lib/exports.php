@@ -524,7 +524,7 @@ function export_create(PDO $db, array $user, array $in)
     }
 
     // Ménage : fichiers de plus de 7 jours, et tâches restées « en cours » trop longtemps (processus interrompu)
-    foreach ($db->query("SELECT id, stored FROM export_jobs WHERE created_at < '" . gmdate('Y-m-d H:i:s', time() - 7 * 86400) . "'")->fetchAll(PDO::FETCH_ASSOC) as $old) {
+    foreach ($db->query("SELECT id, `stored` FROM export_jobs WHERE created_at < '" . gmdate('Y-m-d H:i:s', time() - 7 * 86400) . "'")->fetchAll(PDO::FETCH_ASSOC) as $old) {
         if ($old['stored'] && is_file(export_dir() . '/' . basename($old['stored']))) @unlink(export_dir() . '/' . basename($old['stored']));
         $db->prepare('DELETE FROM export_jobs WHERE id = ?')->execute([$old['id']]);
     }
@@ -556,7 +556,7 @@ function export_list(PDO $db, $userId)
 function export_run(PDO $db, $id)
 {
     $maj = function (array $champs) use ($db, $id) {
-        $sets = []; foreach ($champs as $k => $_) $sets[] = "$k = :$k";
+        $sets = []; foreach ($champs as $k => $_) $sets[] = "`$k` = :$k";
         $champs['_id'] = $id;
         $db->prepare('UPDATE export_jobs SET ' . implode(', ', $sets) . ' WHERE id = :_id')->execute($champs);
     };

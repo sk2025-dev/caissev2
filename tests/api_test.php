@@ -20,7 +20,8 @@ $admin->exec("CREATE DATABASE `$name` CHARACTER SET utf8mb4");
 $dsn = "mysql:host=$host;port=$portdb;dbname=$name;charset=utf8mb4";
 foreach (['DB_DSN' => $dsn, 'DB_USER' => $user, 'DB_PASS' => $pass] as $k => $v) putenv("$k=$v");
 
-passthru('php ' . escapeshellarg($root . '/bin/migrate.php') . ' > /dev/null', $rc);   // le schéma de test = les vraies migrations
+$devnull = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+passthru('php ' . escapeshellarg($root . '/bin/migrate.php') . ' > ' . $devnull, $rc);   // le schéma de test = les vraies migrations
 if ($rc !== 0) { fwrite(STDERR, "Migrations en échec\n"); exit(2); }
 
 $pdo = new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
@@ -34,7 +35,7 @@ if (@fsockopen("127.0.0.1", $port)) { fwrite(STDERR, "Le port $port est deja uti
 putenv('PASSWORD_HASHING=1');
 putenv('PHP_CLI_SERVER_WORKERS=4');   // requêtes concurrentes : la génération d'export continue pendant que le client interroge l'API
 putenv('EXPORT_DELAY_MS=250');         // simule une génération longue (3 étapes)
-$proc = proc_open(['php', '-S', "127.0.0.1:$port", '-t', $root], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+$proc = proc_open(['php', '-S', "127.0.0.1:$port", '-t', $root], [1 => ['file', $devnull, 'w'], 2 => ['file', $devnull, 'w']], $pipes);
 usleep(600000);
 
 $ok = 0; $ko = 0;
@@ -643,7 +644,7 @@ $S->call('POST', 'config', [], ['section' => 'documents', 'values' => ['entete' 
 
 echo "Alertes e-mail et sauvegarde\n";
 $smtpPort = 8196; $boite = tempnam(sys_get_temp_dir(), 'smtp'); @unlink($boite);
-$smtp = proc_open(['php', __DIR__ . '/fake_smtp.php', (string)$smtpPort, $boite], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $sp);
+$smtp = proc_open(['php', __DIR__ . '/fake_smtp.php', (string)$smtpPort, $boite], [1 => ['file', $devnull, 'w'], 2 => ['file', $devnull, 'w']], $sp);
 usleep(500000);
 $lireBoite = function () use ($boite) { return is_file($boite) ? array_map(function ($l) { return json_decode($l, true); }, array_filter(explode("\n", file_get_contents($boite)))) : []; };
 $corpsMail = function ($m) { preg_match_all('/Content-Transfer-Encoding: base64\r?\n\r?\n([A-Za-z0-9+\/=\r\n]+)/', $m['data'], $x); return implode("\n", array_map('base64_decode', $x[1])); };
